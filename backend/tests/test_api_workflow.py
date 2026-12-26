@@ -115,3 +115,39 @@ def test_full_roadwatch_intake_detect_dispatch_repair_verify(client: TestClient)
     analytics = client.get("/api/v1/analytics/contractors")
     assert analytics.status_code == 200
     assert analytics.json()["verified_repairs"] >= 2
+
+    # 6. Validation & state-transition guards
+    bad_upload = client.post(
+        "/api/v1/reports",
+        data={
+            "title": "Bad image upload",
+            "description": "Should reject bogus road_class or corrupt image",
+            "road_name": "Market St",
+            "road_class": "BOGUS",
+            "latitude": "37.75",
+            "longitude": "-122.41",
+        },
+        files={"media": ("bad.jpg", b"not-an-image-" * 10, "image/jpeg")},
+    )
+    assert bad_upload.status_code == 422
+
+    bad_img = client.post(
+        "/api/v1/reports",
+        data={
+            "title": "Corrupt image upload",
+            "description": "Should reject undecodable image bytes",
+            "road_name": "Market St",
+            "road_class": "ARTERIAL",
+            "latitude": "37.75",
+            "longitude": "-122.41",
+        },
+        files={"media": ("bad.jpg", b"not-an-image-" * 10, "image/jpeg")},
+    )
+    assert bad_img.status_code == 400
+
+    reverify = client.post(
+        f"/api/v1/work-orders/{wo['id']}/verify",
+        headers={"Authorization": f"Bearer {inspector_token}"},
+        json={"approved": True, "notes": "Already verified"},
+    )
+    assert reverify.status_code == 409
