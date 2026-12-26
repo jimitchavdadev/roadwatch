@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 import redis
@@ -45,7 +46,7 @@ def create_app():
             redis_ok = False
 
         minio_ok = storage.ping()
-        return {
+        payload = {
             "status": "ok" if (db_ok and redis_ok and minio_ok) else "degraded",
             "service": "roadwatch-api",
             "dependencies": {
@@ -55,6 +56,7 @@ def create_app():
                 "minio": "up" if minio_ok else "down",
             },
         }
+        return JSONResponse(status_code=200 if db_ok else 503, content=payload)
 
     application.include_router(health_router)
     application.include_router(auth.router, prefix="/api/v1")

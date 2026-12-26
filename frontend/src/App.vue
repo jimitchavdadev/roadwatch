@@ -26,11 +26,11 @@ function logout() {
 <template>
   <div class="min-h-screen flex flex-col">
     <header class="border-b border-slate-200 bg-white">
-      <div class="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 sm:px-6">
+      <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-4 py-3 sm:px-6">
         <router-link to="/" class="font-bold text-lg text-slate-900">
           RoadWatch <span class="text-amber-600">GIS</span>
         </router-link>
-        <nav aria-label="Main" class="flex items-center gap-2 text-sm">
+        <nav aria-label="Main" class="flex flex-wrap items-center gap-1.5 text-sm">
           <router-link to="/" class="rounded px-3 py-1.5 hover:bg-slate-100">Heatmap</router-link>
           <router-link to="/submit" class="rounded px-3 py-1.5 hover:bg-slate-100">Report Defect</router-link>
           <router-link to="/work-orders" class="rounded px-3 py-1.5 hover:bg-slate-100">Work Orders</router-link>

@@ -2,7 +2,6 @@
 import { onMounted, ref } from 'vue';
 import { apiRequest } from '@/lib/api';
 import { getUser } from '@/lib/auth';
-import SeverityPill from '@/components/SeverityPill.vue';
 import type { AuthUser, RoadReport, WorkOrder } from '@/types';
 
 const user = ref<AuthUser | null>(null);
@@ -15,6 +14,7 @@ const instructions = ref('Mill damaged asphalt perimeter, apply tack coat, and c
 const repairNotes = ref<Record<string, string>>({});
 const afterFiles = ref<Record<string, File>>({});
 const error = ref('');
+const busy = ref(false);
 
 async function loadData() {
   error.value = '';
@@ -38,6 +38,8 @@ async function loadData() {
 }
 
 async function assignOrder() {
+  error.value = '';
+  busy.value = true;
   try {
     await apiRequest('/work-orders', {
       method: 'POST',
@@ -51,6 +53,8 @@ async function assignOrder() {
     await loadData();
   } catch (err) {
     error.value = err instanceof Error ? err.message : 'Assignment failed';
+  } finally {
+    busy.value = false;
   }
 }
 
@@ -60,20 +64,36 @@ async function submitAfterPhoto(woId: string) {
     error.value = 'Attach an after-repair photo first.';
     return;
   }
-  const fd = new FormData();
-  fd.append('repair_notes', repairNotes.value[woId] || 'Completed asphalt patch.');
-  fd.append('after_photo', file);
-  await apiRequest(`/work-orders/${woId}/complete`, { method: 'POST', auth: true, body: fd });
-  await loadData();
+  error.value = '';
+  busy.value = true;
+  try {
+    const fd = new FormData();
+    fd.append('repair_notes', repairNotes.value[woId] || 'Completed asphalt patch.');
+    fd.append('after_photo', file);
+    await apiRequest(`/work-orders/${woId}/complete`, { method: 'POST', auth: true, body: fd });
+    await loadData();
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : 'Evidence upload failed';
+  } finally {
+    busy.value = false;
+  }
 }
 
 async function verifyOrder(woId: string, approved: boolean) {
-  await apiRequest(`/work-orders/${woId}/verify`, {
-    method: 'POST',
-    auth: true,
-    body: JSON.stringify({ approved, notes: approved ? 'Surface flush' : 'Edge seal incomplete' }),
-  });
-  await loadData();
+  error.value = '';
+  busy.value = true;
+  try {
+    await apiRequest(`/work-orders/${woId}/verify`, {
+      method: 'POST',
+      auth: true,
+      body: JSON.stringify({ approved, notes: approved ? 'Surface flush' : 'Edge seal incomplete' }),
+    });
+    await loadData();
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : 'Verification failed';
+  } finally {
+    busy.value = false;
+  }
 }
 
 onMounted(() => {
@@ -96,14 +116,14 @@ onMounted(() => {
     <p v-if="error" role="alert" class="rounded-lg bg-rose-50 px-4 py-2 text-sm text-rose-800">{{ error }}</p>
 
     <form v-if="user.role !== 'CONTRACTOR'" @submit.prevent="assignOrder" class="grid gap-3 rounded-xl border border-slate-200 bg-white p-4 md:grid-cols-4">
-      <select v-model="selectedReportId" class="rounded-lg border border-slate-300 px-3 py-2 text-sm">
+      <select aria-label="Target road report" v-model="selectedReportId" class="rounded-lg border border-slate-300 px-3 py-2 text-sm">
         <option v-for="r in reports" :key="r.id" :value="r.id">{{ r.code }} · {{ r.title }}</option>
       </select>
-      <select v-model="selectedContractorId" class="rounded-lg border border-slate-300 px-3 py-2 text-sm">
+      <select aria-label="Assigned contractor" v-model="selectedContractorId" class="rounded-lg border border-slate-300 px-3 py-2 text-sm">
         <option v-for="c in contractors" :key="c.id" :value="c.id">{{ c.company_name || c.full_name }}</option>
       </select>
-      <input v-model="instructions" required class="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-      <button type="submit" class="rounded-lg bg-amber-500 px-4 py-2 text-sm font-bold text-slate-950">Dispatch Repair</button>
+      <input aria-label="Repair instructions" v-model="instructions" required class="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+      <button type="submit" :disabled="busy" class="rounded-lg bg-amber-500 px-4 py-2 text-sm font-bold text-slate-950 disabled:opacity-60">Dispatch Repair</button>
     </form>
 
     <div class="grid gap-4 md:grid-cols-2">
@@ -133,14 +153,14 @@ onMounted(() => {
         </p>
 
         <div v-if="user.role === 'CONTRACTOR' && wo.status === 'ASSIGNED'" class="space-y-2 border-t pt-2">
-          <input v-model="repairNotes[wo.id]" placeholder="Repair notes" class="w-full rounded border px-3 py-1.5 text-sm" />
-          <input type="file" accept="image/*" @change="(e) => { const f = (e.target as HTMLInputElement).files?.[0]; if (f) afterFiles[wo.id] = f; }" class="text-xs" />
-          <button type="button" @click="submitAfterPhoto(wo.id)" class="rounded bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white">Submit After Evidence</button>
+          <input aria-label="Repair notes" v-model="repairNotes[wo.id]" placeholder="Repair notes" class="w-full rounded border px-3 py-1.5 text-sm" />
+          <input aria-label="After-repair photo" type="file" accept="image/*" @change="(e) => { const f = (e.target as HTMLInputElement).files?.[0]; if (f) afterFiles[wo.id] = f; }" class="text-xs" />
+          <button type="button" :disabled="busy" @click="submitAfterPhoto(wo.id)" class="rounded bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-60">Submit After Evidence</button>
         </div>
 
         <div v-if="user.role !== 'CONTRACTOR' && wo.status === 'REPAIRED'" class="flex gap-2 border-t pt-2">
-          <button type="button" @click="verifyOrder(wo.id, true)" class="rounded bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white">Verify Pass</button>
-          <button type="button" @click="verifyOrder(wo.id, false)" class="rounded bg-rose-700 px-3 py-1.5 text-xs font-semibold text-white">Request Rework</button>
+          <button type="button" :disabled="busy" @click="verifyOrder(wo.id, true)" class="rounded bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-60">Verify Pass</button>
+          <button type="button" :disabled="busy" @click="verifyOrder(wo.id, false)" class="rounded bg-rose-700 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-60">Request Rework</button>
         </div>
       </article>
     </div>

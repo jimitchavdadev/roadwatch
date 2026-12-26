@@ -1,4 +1,7 @@
+from typing import Literal
 from uuid import uuid4
+import cv2
+import numpy as np
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
@@ -11,6 +14,7 @@ from app.schemas.dto import ReportOut
 from app.workers.tasks import analyze_report_media
 
 router = APIRouter(prefix="/reports", tags=["reports"])
+MAX_MEDIA_BYTES = 25 * 1024 * 1024
 
 
 def _to_out(r: RoadReport) -> ReportOut:
@@ -40,7 +44,7 @@ async def create_report(
     title: str = Form(min_length=4, max_length=180),
     description: str = Form(min_length=6),
     road_name: str = Form(min_length=3, max_length=180),
-    road_class: str = Form("ARTERIAL"),
+    road_class: Literal["HIGHWAY", "ARTERIAL", "LOCAL"] = Form("ARTERIAL"),
     latitude: float = Form(ge=-90, le=90),
     longitude: float = Form(ge=-180, le=180),
     media: UploadFile = File(...),
@@ -49,10 +53,17 @@ async def create_report(
     raw_bytes = await media.read()
     if len(raw_bytes) < 32:
         raise HTTPException(status_code=400, detail="Uploaded media file is empty or too small")
+    if len(raw_bytes) > MAX_MEDIA_BYTES:
+        raise HTTPException(status_code=413, detail="Uploaded media exceeds 25 MB limit")
 
     is_video = (media.content_type or "").startswith("video/") or (
         (media.filename or "").lower().endswith((".mp4", ".avi", ".mov", ".webm"))
     )
+    if not is_video:
+        img = cv2.imdecode(np.frombuffer(raw_bytes, dtype=np.uint8), cv2.IMREAD_COLOR)
+        if img is None:
+            raise HTTPException(status_code=400, detail="Uploaded image file could not be decoded")
+
     media_type = "VIDEO" if is_video else "IMAGE"
     ext = "mp4" if is_video else "jpg"
     object_key = f"raw/{uuid4()}.{ext}"
@@ -65,7 +76,7 @@ async def create_report(
         title=title.strip(),
         description=description.strip(),
         road_name=road_name.strip(),
-        road_class=road_class.upper(),
+        road_class=road_class,
         latitude=latitude,
         longitude=longitude,
         media_key=object_key,

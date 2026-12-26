@@ -1,5 +1,7 @@
 from datetime import datetime, timezone
 from uuid import uuid4
+import cv2
+import numpy as np
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -51,6 +53,8 @@ def assign_work_order(
     report = db.get(RoadReport, payload.report_id)
     if not report:
         raise HTTPException(status_code=404, detail="Road report not found")
+    if report.status == ReportStatus.VERIFIED:
+        raise HTTPException(status_code=409, detail="Report is already verified")
     contractor = db.get(User, payload.contractor_id)
     if not contractor or contractor.role != UserRole.CONTRACTOR:
         raise HTTPException(status_code=400, detail="Target user is not a registered contractor")
@@ -96,10 +100,14 @@ async def submit_after_evidence(
         raise HTTPException(status_code=404, detail="Work order not found")
     if actor.role == UserRole.CONTRACTOR and wo.contractor_id != actor.id:
         raise HTTPException(status_code=403, detail="Contractors may only update own work orders")
+    if wo.status not in (WorkOrderStatus.ASSIGNED, WorkOrderStatus.IN_PROGRESS, WorkOrderStatus.REWORK_REQUIRED):
+        raise HTTPException(status_code=409, detail=f"Cannot complete work order in status {wo.status.value}")
 
     after_bytes = await after_photo.read()
     if len(after_bytes) < 32:
         raise HTTPException(status_code=400, detail="After-repair photo is invalid")
+    if cv2.imdecode(np.frombuffer(after_bytes, dtype=np.uint8), cv2.IMREAD_COLOR) is None:
+        raise HTTPException(status_code=400, detail="After-repair photo could not be decoded")
 
     after_key = f"after/{wo.id}-{uuid4()}.jpg"
     storage.upload_bytes(after_key, after_bytes, after_photo.content_type or "image/jpeg")
@@ -134,6 +142,8 @@ def verify_repair(
     wo = db.get(RepairWorkOrder, work_order_id)
     if not wo:
         raise HTTPException(status_code=404, detail="Work order not found")
+    if wo.status != WorkOrderStatus.REPAIRED:
+        raise HTTPException(status_code=409, detail="Work order must be REPAIRED before verification")
 
     wo.verified_passed = payload.approved
     wo.verified_at = datetime.now(timezone.utc)
